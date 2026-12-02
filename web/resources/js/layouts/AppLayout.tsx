@@ -16,6 +16,7 @@ const links = [
     { href: '/transactions', label: 'Transactions' },
     { href: '/alerts', label: 'Alerts' },
     { href: '/settings', label: 'Settings' },
+    { href: '/stats', label: 'Stats' },
 ];
 
 /**
