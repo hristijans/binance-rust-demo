@@ -1,0 +1,27 @@
+{
+    "jsonrpc": "2.0",
+    "id": 1,
+    "result": {
+        "blockHash": "0x2a02b868e9c51c3756ff582782d7af4639741e366e1328be64f1adb683454b3f",
+        "blockNumber": "0x1950bc1",
+        "blockTimestamp": "0x6b108bbb",
+        "from": "0xc917c3fa468f2c4b9c84c72caa46420eb9825249",
+        "gas": "0x186a0",
+        "gasPrice": "0x430d60b",
+        "maxFeePerGas": "0x89153ae",
+        "maxPriorityFeePerGas": "0x0",
+        "hash": "0x86d98e5e160a752f616de2ca9b4ae015848160c1f394c33bf4bc149482ea21e6",
+        "input": "0x1828e0e7000000000000000000000000c917c3fa468f2c4b9c84c72caa46420eb982524900000000000000000000000000000000000000000000000000000000000000400000000000000000000000000000000000000000000000000000000000000041ee1b44fcb1e6b13e72847d26a93fb66a28acfef5045d66d2e3b50c0300ff97a2353c5db65f42fff8cadec426b1c7d1667112ee72d36aa9e31a0b97ba2a3512dc1c00000000000000000000000000000000000000000000000000000000000000",
+        "nonce": "0x3a5b7",
+        "to": "0x0000000aa232009084bd71a5797d089aa4edfad4",
+        "transactionIndex": "0x0",
+        "value": "0x0",
+        "type": "0x2",
+        "accessList": [],
+        "chainId": "0x1",
+        "v": "0x0",
+        "r": "0xd368659bf9e3b0bf33cc80a0ed9a8c0e3a52c5354f298007182f43f479440116",
+        "s": "0x1b58100a99acc80737df90c5d541ba26b3d471e592c9646b37c3e562acbb955f",
+        "yParity": "0x0"
+    }
+}

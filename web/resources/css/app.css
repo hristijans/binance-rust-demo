@@ -1,0 +1,47 @@
+@import 'tailwindcss';
+
+@source '../js';
+
+@source not '../../src';
+@source not '../../storage';
+@source not '../../target';
+
+/* Palette after Binance's dark theme. */
+@theme {
+    --font-sans:
+        'IBM Plex Sans', ui-sans-serif, system-ui, sans-serif, 'Apple Color Emoji', 'Segoe UI Emoji', 'Segoe UI Symbol',
+        'Noto Color Emoji';
+
+    --color-bg: #0b0e11;
+    --color-panel: #181a20;
+    --color-raised: #1e2329;
+    --color-line: #2b3139;
+    --color-ink: #eaecef;
+    --color-muted: #848e9c;
+    --color-accent: #fcd535;
+    --color-accent-ink: #181a20;
+    --color-up: #0ecb81;
+    --color-down: #f6465d;
+}
+
+@layer base {
+    body {
+        background: var(--color-bg);
+        color: var(--color-ink);
+    }
+
+    input,
+    select {
+        color-scheme: dark;
+    }
+
+    ::-webkit-scrollbar {
+        width: 8px;
+        height: 8px;
+    }
+
+    ::-webkit-scrollbar-thumb {
+        background: var(--color-line);
+        border-radius: 4px;
+    }
+}

@@ -1,0 +1,58 @@
+{
+    "coins": [
+        {
+            "item": {
+                "id": "ritual",
+                "coin_id": 102179818,
+                "name": "Ritual",
+                "symbol": "RITUAL",
+                "market_cap_rank": 98,
+                "slug": "ritual",
+                "price_btc": 4.426624088975695e-6,
+                "score": 0,
+                "data": {
+                    "price": 0.261708848161773,
+                    "price_btc": "0.000004426624088975695",
+                    "price_change_percentage_24h": { "usd": 1043.9057498789173 },
+                    "total_volume_btc": "4623.140376510219"
+                }
+            }
+        },
+        {
+            "item": {
+                "id": "super-inu-2",
+                "coin_id": 102178943,
+                "name": "Super Inu",
+                "symbol": "SI",
+                "market_cap_rank": 794,
+                "slug": "super-inu-2",
+                "price_btc": 3.1176829029955403e-7,
+                "score": 1,
+                "data": {
+                    "price": 0.018472003344671886,
+                    "price_btc": "0.000000311768290299554",
+                    "price_change_percentage_24h": { "usd": 33.812848880330925 },
+                    "total_volume_btc": "60.74816035545305"
+                }
+            }
+        },
+        {
+            "item": {
+                "id": "evaa-protocol",
+                "coin_id": 69601,
+                "name": "EVAA Protocol",
+                "symbol": "EVAA",
+                "market_cap_rank": 204,
+                "slug": "evaa-protocol",
+                "price_btc": 0.0003187466596805558,
+                "score": 2,
+                "data": {
+                    "price": 18.831077833343425,
+                    "price_btc": "0.0003187466596805558",
+                    "price_change_percentage_24h": { "usd": 28.301620941487073 },
+                    "total_volume_btc": "1363.407123281771"
+                }
+            }
+        }
+    ]
+}

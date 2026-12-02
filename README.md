@@ -1,0 +1,93 @@
+# Binance + Laravel Rust demo
+
+Everything runs in Docker (Rust, Node, Laravel CLI and Postgres are not needed on the host).
+
+```bash
+docker compose build app                       # one-off: Rust + Node + Laravel CLI image
+docker compose run --rm app bash -c 'cd web && laravel migrate --force'
+docker compose run -d --service-ports --name binance-dev app bash -c 'cd web && laravel dev'
+docker logs -f binance-dev                     # first compile takes ~1.5 min
+docker rm -f binance-dev                       # stop
+```
+
+- App: http://localhost:8000 (Vite :5174, Reverb websockets :8080; 5173 is left free for other projects)
+- `laravel dev` runs 5 processes: server, queue worker, Reverb, `binance:stream` (Binance websocket relay), Vite
+- Any app command: `docker compose run --rm app bash -c 'cd web && laravel <cmd>'`
+- DB: `postgres://postgres:postgres@db/laravel` (compose service `db`)
+
+Changes from the stock scaffold: `.env` DATABASE_URL, `web/vite.config.ts` (bind 0.0.0.0:5174),
+`web/package.json` (`serve --host 0.0.0.0`).
+
+## Features
+
+- **Auth**: register / log in / log out (sessions, rate-limited login).
+- **Markets terminal** (`/dashboard`): live list of the top 100 USDT markets with a starred watchlist, candlestick chart
+  with volume, order book, and a live trades tape, in a Binance-style dark theme.
+- **Converter**: any asset to any asset, routed through intermediate markets when there is no direct one.
+- **Market pulse**: Fear & Greed gauge, trending coins (CoinGecko), Bitcoin network fees (mempool.space).
+- **Transaction checker** (`/transactions`): paste a Bitcoin or Ethereum hash (chain auto-detected), see status,
+  confirmations, fee and parties, and track it until it settles (Bitcoin 3 confirmations, Ethereum 12).
+- **Price alerts** (`/alerts`): "tell me when BTCUSDT crosses 65,000". Fires once, pushed to the browser.
+- **Settings**: default chart interval, home currency, watchlist (`user_settings`, one row per user).
+
+## How it works
+
+Six processes run under `laravel dev`: web server, queue worker, Reverb (websockets), `binance:stream`,
+`transactions:watch`, and Vite.
+
+```
+Binance wss (one connection) --> binance:stream --> Reverb --> Laravel Echo --> React
+  !miniTicker@arr                  ranks top 100   public  `market`            (tickers)
+  <sym>@kline_<interval>           per open chart  public  `kline.SYM.interval` (candle)
+  <sym>@depth20@100ms, @trade      coalesced 2/s   public  `book.SYM`           (depth, trades)
+                                   evaluates alerts private `users.ID`          (AlertTriggered)
+
+browser opens a chart --POST /charts/{symbol}/subscription--> chart_subscriptions (expires in 90s, renewed
+  every 30s). The relay re-reads it every 2s and sends SUBSCRIBE / UNSUBSCRIBE on the same Binance socket.
+
+mempool.space / public Ethereum RPC <-- transactions:watch (every 20s) --> tracked_transactions
+  --> private `users.ID` (TransactionUpdated)
+```
+
+- Private channels authorize through `POST /broadcasting/auth`; the browser authorizes with `fetch` and the XSRF
+  header (`resources/js/app.tsx`), because pusher-js cannot send it.
+- Alerts fire with a conditional `UPDATE ... WHERE triggered_at IS NULL`, so a restart or second relay can't double-send.
+- Every external source is public and keyless. Nothing here can place orders or touch an account.
+
+## Layout
+
+| Path | What |
+| --- | --- |
+| `web/src/market.rs` | ticker ranking, candles, order book, converter routing (pure, tested) |
+| `web/src/chain.rs` | Bitcoin and Ethereum transaction lookup and parsing |
+| `web/src/pulse.rs` | fear & greed, trending, fees (each source fails independently) |
+| `web/src/tracking.rs` | the transaction poller's logic |
+| `web/src/console/` | `binance:stream`, `transactions:watch` |
+| `web/resources/js/` | pages, components, `hooks/market.tsx` (shared live market context) |
+
+## Deploying on Coolify
+
+`docker-compose.coolify.yml` + `web/Dockerfile` run the whole app as one Docker Compose resource: `web` (runs
+migrations, then serves), `queue`, `reverb`, `stream`, `transactions` and Postgres. The same release binary runs
+every process with a different command. Tested locally: all services start, migrations run, pages and websockets work.
+
+1. **Push this folder to a Git repo** (GitHub etc.) and connect it to Coolify (Project > New > Docker Compose,
+   or Public/Private Repository with build pack *Docker Compose*). Compose file: `/docker-compose.coolify.yml`.
+2. **Environment variables** (Coolify > Environment Variables):
+   - `APP_KEY`: `docker run --rm <image> /app/web key:generate --show`, or any `base64:` + 32 random bytes
+     (`echo base64:$(openssl rand -base64 32)`). Keep it stable; changing it logs everyone out.
+   - `APP_URL`: `https://markets.example.com` (the app only answers for this host).
+   - `REVERB_HOST`: `ws.markets.example.com` (hostname only, no scheme).
+   - `REVERB_APP_KEY`: any random string (it is public). Database and websocket secrets are generated by Coolify.
+3. **Domains**: on `web` set `https://markets.example.com:8000`, on `reverb` set `https://ws.markets.example.com:8080`.
+   Point both DNS records at the server. Coolify's proxy handles TLS and websocket upgrades.
+4. **Deploy.** `REVERB_*` values are compiled into the frontend, so changing them needs a rebuild, not just a restart.
+
+Notes: run exactly one `stream` and one `transactions` container (do not scale them). Postgres data lives in the
+`pgdata` volume; back it up. Outbound access to Binance, mempool.space, CoinGecko and the Ethereum RPC is required.
+
+## Checks
+
+```bash
+docker compose run --rm app bash -c 'cd web && cargo test && cargo clippy --all-targets && npm run check && npm run types:check'
+```

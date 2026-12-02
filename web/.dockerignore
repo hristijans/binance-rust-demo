@@ -1,0 +1,10 @@
+target
+node_modules
+.git
+.env
+.vite
+public/build
+public/hot
+bootstrap/ssr
+tests
+storage/logs/*
