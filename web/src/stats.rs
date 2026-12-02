@@ -34,6 +34,12 @@ macro_rules! counters {
                 Self { $($field: AtomicU64::new(0)),* }
             }
         }
+
+        impl Default for $name {
+            fn default() -> Self {
+                Self::new()
+            }
+        }
     };
 }
 
