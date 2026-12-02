@@ -8,6 +8,7 @@ pub mod pulse;
 pub mod registration;
 pub mod session;
 pub mod settings;
+pub mod stats;
 pub mod transaction_lookups;
 pub mod transactions;
 pub mod watchlist;

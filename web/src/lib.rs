@@ -12,6 +12,7 @@ pub mod pulse;
 pub mod routes;
 #[path = "../database/seeders/mod.rs"]
 pub mod seeders;
+pub mod stats;
 pub mod testing;
 pub mod tracking;
 

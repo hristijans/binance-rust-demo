@@ -8,6 +8,7 @@ use laravel::task;
 
 use crate::chain::{self, Chain, TxInfo};
 use crate::models::TrackedTransaction;
+use crate::stats::{self, CHAIN};
 
 /// Simultaneous lookups against the public explorers and node.
 const CONCURRENCY: usize = 4;
@@ -18,6 +19,16 @@ type Key = (Chain, String);
 
 /// Looks up every unsettled tracked transaction once and records and announces any change.
 pub async fn check_unsettled() -> laravel::Result<()> {
+    let started = std::time::Instant::now();
+    let result = poll().await;
+
+    stats::add(&CHAIN.polls, 1);
+    stats::set(&CHAIN.last_poll_ms, started.elapsed().as_millis() as u64);
+    stats::set(&CHAIN.last_poll_at_ms, stats::now_ms());
+    result
+}
+
+async fn poll() -> laravel::Result<()> {
     let cutoff = laravel::now().minus(GIVE_UP_AFTER_DAYS.days());
 
     let unsettled: Vec<TrackedTransaction> = TrackedTransaction::query()
@@ -35,8 +46,14 @@ pub async fn check_unsettled() -> laravel::Result<()> {
         .filter_map(|tx| Some((Chain::parse(&tx.chain)?, tx.hash.clone())))
         .collect();
 
+    stats::set(&CHAIN.unsettled, unsettled.len() as u64);
+
     let answers = task::map(keys, CONCURRENCY, async |(chain, hash): Key| {
         let answer = chain::lookup(chain, &hash).await;
+        stats::add(&CHAIN.lookups, 1);
+        if answer.is_err() {
+            stats::add(&CHAIN.lookup_failures, 1);
+        }
         Ok::<_, laravel::Error>(((chain, hash), answer))
     })
     .await?;
@@ -72,6 +89,8 @@ async fn apply(tracked: &mut TrackedTransaction, info: &TxInfo) -> laravel::Resu
         seen: true,
     })
     .await?;
+
+    stats::add(&CHAIN.updates_sent, 1);
 
     if let Err(error) = broadcast::private(format!("users.{}", tracked.user_id))
         .send_now("TransactionUpdated", tracked.summary())

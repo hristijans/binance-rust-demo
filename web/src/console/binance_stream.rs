@@ -14,6 +14,7 @@ use tokio_tungstenite::tungstenite::Message;
 
 use crate::market::{self, Book, DepthSnapshot, KlineEvent, MiniTicker, Trade, TradeEvent, symbol_of_stream};
 use crate::models::{ChartSubscription, PriceAlert};
+use crate::stats::{self, RELAY, Reporter};
 
 const STREAM_URL: &str = "wss://stream.binance.com:9443/stream?streams=!miniTicker@arr";
 const TICKERS: &str = "!miniTicker@arr";
@@ -52,18 +53,21 @@ pub async fn stream(
 ) -> laravel::Result<u8> {
     let shutdown = console.trap_shutdown()?;
     let mut backoff = 1;
+    let mut reporter = Reporter::new("stream", 5);
 
     loop {
         console.info(format!("Connecting to {STREAM_URL}"));
 
         let outcome = task::select! {
-            outcome = relay(&quote, limit, &mut backoff) => outcome,
+            outcome = relay(&quote, limit, &mut backoff, &mut reporter) => outcome,
             _ = shutdown.wait() => {
                 console.info("Shutting down.");
                 return Ok(0);
             }
         };
 
+        stats::set(&RELAY.connected, 0);
+        stats::add(&RELAY.reconnects, 1);
         tracing::warn!(%outcome, "binance stream dropped; reconnecting in {backoff}s");
         console.warn(format!("Stream dropped ({outcome}). Reconnecting in {backoff}s."));
 
@@ -77,12 +81,14 @@ pub async fn stream(
 }
 
 /// Runs one websocket session until it fails, returning why.
-async fn relay(quote: &str, limit: usize, backoff: &mut u64) -> String {
+async fn relay(quote: &str, limit: usize, backoff: &mut u64, reporter: &mut Reporter) -> String {
     let (socket, _) = match connect_async(STREAM_URL).await {
         Ok(connection) => connection,
         Err(error) => return format!("connect failed: {error}"),
     };
     let (mut sink, mut incoming) = socket.split();
+    stats::set(&RELAY.connected, 1);
+    stats::set(&RELAY.connected_at_ms, stats::now_ms());
 
     // The ticker stream only lists markets that traded in the last second, so keep the latest of each.
     let mut latest: HashMap<String, MiniTicker> = HashMap::new();
@@ -97,6 +103,8 @@ async fn relay(quote: &str, limit: usize, backoff: &mut u64) -> String {
     sync.set_missed_tick_behavior(MissedTickBehavior::Skip);
     let mut flush = interval(Duration::from_millis(500));
     flush.set_missed_tick_behavior(MissedTickBehavior::Skip);
+    let mut report = interval(Duration::from_secs(5));
+    report.set_missed_tick_behavior(MissedTickBehavior::Skip);
 
     loop {
         task::select! {
@@ -105,6 +113,14 @@ async fn relay(quote: &str, limit: usize, backoff: &mut u64) -> String {
                     return format!("subscribe failed: {error}");
                 }
                 reload_alerts(&mut alerts).await;
+                stats::set(&RELAY.followed_streams, followed.len() as u64);
+                stats::set(&RELAY.pending_alerts, alerts.len() as u64);
+            }
+            _ = report.tick() => {
+                let (counters, gauges) = stats::relay_snapshot();
+                if let Err(error) = reporter.report(&counters, gauges).await {
+                    tracing::warn!(%error, "could not record stream stats");
+                }
             }
             _ = flush.tick() => {
                 flush_books(&mut books).await;
@@ -119,6 +135,9 @@ async fn relay(quote: &str, limit: usize, backoff: &mut u64) -> String {
 
                 if let Message::Text(text) = message {
                     *backoff = 1;
+                    stats::add(&RELAY.messages, 1);
+                    stats::add(&RELAY.bytes, text.len() as u64);
+                    stats::set(&RELAY.last_message_ms, stats::now_ms());
                     publish(&text, &mut latest, &mut books, quote, limit).await;
                 }
             }
@@ -201,6 +220,7 @@ async fn publish(text: &str, latest: &mut HashMap<String, MiniTicker>, books: &m
         return;
     };
 
+    let sent = std::time::Instant::now();
     let result = if stream == TICKERS {
         let Ok(minis) = serde_json::from_value::<Vec<MiniTicker>>(data) else {
             return;
@@ -241,7 +261,11 @@ async fn publish(text: &str, latest: &mut HashMap<String, MiniTicker>, books: &m
         return;
     };
 
+    stats::add(&RELAY.broadcasts, 1);
+    stats::add(&RELAY.broadcast_micros, sent.elapsed().as_micros() as u64);
+
     if let Err(error) = result {
+        stats::add(&RELAY.broadcast_failures, 1);
         tracing::warn!(%error, %stream, "could not publish to reverb");
     }
 }
@@ -249,19 +273,27 @@ async fn publish(text: &str, latest: &mut HashMap<String, MiniTicker>, books: &m
 /// Publishes the newest order book and the trades of each followed symbol.
 async fn flush_books(books: &mut Books) {
     for (symbol, book) in books.depth.drain() {
-        if let Err(error) = broadcast::public(format!("book.{symbol}"))
+        let sent = std::time::Instant::now();
+        let result = broadcast::public(format!("book.{symbol}"))
             .send_now("depth", json!(book))
-            .await
-        {
+            .await;
+        stats::add(&RELAY.broadcasts, 1);
+        stats::add(&RELAY.broadcast_micros, sent.elapsed().as_micros() as u64);
+        if let Err(error) = result {
+            stats::add(&RELAY.broadcast_failures, 1);
             tracing::warn!(%error, %symbol, "could not publish order book");
         }
     }
 
     for (symbol, trades) in books.trades.drain() {
-        if let Err(error) = broadcast::public(format!("book.{symbol}"))
+        let sent = std::time::Instant::now();
+        let result = broadcast::public(format!("book.{symbol}"))
             .send_now("trades", json!({ "trades": trades }))
-            .await
-        {
+            .await;
+        stats::add(&RELAY.broadcasts, 1);
+        stats::add(&RELAY.broadcast_micros, sent.elapsed().as_micros() as u64);
+        if let Err(error) = result {
+            stats::add(&RELAY.broadcast_failures, 1);
             tracing::warn!(%error, %symbol, "could not publish trades");
         }
     }
@@ -305,6 +337,7 @@ async fn fire_alerts(alerts: &mut Vec<PriceAlert>, latest: &HashMap<String, Mini
 
         match claimed {
             Ok(1) => {
+                stats::add(&RELAY.alerts_fired, 1);
                 let payload = json!({
                     "id": alert.id,
                     "symbol": alert.symbol,

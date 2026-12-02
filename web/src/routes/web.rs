@@ -3,7 +3,7 @@ use laravel::prelude::*;
 
 use crate::http::handlers::{
     alerts, assets, candles, chart_subscriptions, conversions, dashboard, pulse, registration, session, settings,
-    transaction_lookups, transactions, watchlist, welcome,
+    stats, transaction_lookups, transactions, watchlist, welcome,
 };
 
 pub fn routes(route: &mut Router) {
@@ -22,6 +22,8 @@ pub fn routes(route: &mut Router) {
 
         route.get("/settings", settings::edit);
         route.put("/settings", settings::update);
+        route.get("/stats", stats::show);
+        route.get("/stats/data", stats::data);
         route.post("/watchlist", watchlist::store);
 
         route.get("/transactions", transactions::index);
